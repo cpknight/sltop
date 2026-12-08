@@ -80,7 +80,7 @@ Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Credits
 
-sltop is maintained by [@cpknight](https://github.com/cpknight). It was built with AI coding agents under that direction; [Grok](https://x.ai) did later review, the sltop name, layout work, and this public release — not the whole program. The look comes from [btop](https://github.com/aristocratos/btop). The dish API is undocumented; field numbers were taken from a live user terminal.
+sltop is maintained by [@cpknight](https://github.com/cpknight). It began as an experiment in [OpenCode](https://opencode.ai) with a free LLM; later review, the sltop name, layout work, and this public release were done by [Grok](https://x.ai), xAI's coding agent, with the same maintainer. The look comes from [btop](https://github.com/aristocratos/btop). The dish API is undocumented; field numbers were taken from a live user terminal.
 
 ## License
 
