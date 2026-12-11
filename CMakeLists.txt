@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(sltop VERSION 0.3.0 LANGUAGES C)
+project(sltop VERSION 0.4.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -18,6 +18,7 @@ add_library(sltop_core STATIC
     src/dish.c
     src/discover.c
     src/pb.c
+    src/probe.c
     src/series.c
     src/term.c
     src/theme.c
@@ -33,7 +34,12 @@ target_link_libraries(sltop_core PUBLIC CURL::libcurl Threads::Threads m)
 add_executable(sltop src/main.c)
 target_link_libraries(sltop PRIVATE sltop_core)
 target_compile_options(sltop PRIVATE -Wall -Wextra)
+option(SLTOP_INSTALL_DESKTOP "Install a .desktop launcher entry" ON)
 install(TARGETS sltop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES docs/sltop.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+if(SLTOP_INSTALL_DESKTOP)
+    install(FILES packaging/sltop.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+endif()
 
 enable_testing()
 add_executable(test_core tests/test_core.c)

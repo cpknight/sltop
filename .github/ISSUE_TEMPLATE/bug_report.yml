@@ -23,6 +23,12 @@ body:
     validations:
       required: true
   - type: textarea
+    id: dump
+    attributes:
+      label: Output of `sltop --dump` (optional)
+      description: Delete the `device_id` and any `location_` lines before pasting.
+      render: text
+  - type: textarea
     id: extra
     attributes:
       label: Screenshot or other details

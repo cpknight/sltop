@@ -1,5 +1,6 @@
 #include "util.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,6 +88,20 @@ float clampf(float v, float lo, float hi) {
 
 double clampd(double v, double lo, double hi) {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+
+float nice_ceil(float v) {
+    if (!(v > 0.0f) || !isfinite(v)) {
+        return 1.0f;
+    }
+    float mag = powf(10.0f, floorf(log10f(v)));
+    static const float steps[] = {1.0f, 1.2f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f, 10.0f};
+    for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        if (steps[i] * mag >= v * 0.9999f) {
+            return steps[i] * mag;
+        }
+    }
+    return 10.0f * mag;
 }
 
 void fmt_bps(char *out, size_t n, double bps) {

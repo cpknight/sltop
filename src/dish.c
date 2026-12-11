@@ -1,6 +1,7 @@
 #include "dish.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -487,6 +488,27 @@ bool dish_decode_diagnostics_location(const uint8_t *resp, size_t n, Location *o
 
 bool dish_online(const DishStatus *s) {
     return s->disablement_code == 1 && s->snr_above_noise && !s->stowed;
+}
+
+int dish_ready_summary(const ReadyStates *r, char *missing, size_t n) {
+    const char *names[6] = {"cady", "scp", "l1l2", "xphy", "aap", "rf"};
+    bool on[6] = {r->cady, r->scp, r->l1l2, r->xphy, r->aap, r->rf};
+    int count = 0;
+    size_t used = 0;
+    if (n) {
+        missing[0] = '\0';
+    }
+    for (int i = 0; i < 6; i++) {
+        if (on[i]) {
+            count++;
+        } else if (n > used) {
+            int k = snprintf(missing + used, n - used, "%s%s", used ? "," : "", names[i]);
+            if (k > 0) {
+                used += (size_t)k < n - used ? (size_t)k : n - used - 1;
+            }
+        }
+    }
+    return count;
 }
 
 float obstruction_observed_fraction(const ObstructionMap *m) {

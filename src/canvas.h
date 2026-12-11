@@ -48,6 +48,8 @@ void cv_put(Canvas *c, int x, int y, uint32_t cp, Rgb fg, Rgb bg, uint8_t attr);
 void cv_fill(Canvas *c, Rect r, Rgb bg);
 int cv_text(Canvas *c, int x, int y, const char *s, Rgb fg, Rgb bg, uint8_t attr);
 int cv_text_width(const char *s);
+/* Copy at most `cols` columns of UTF-8 text into dst. */
+void cv_clip(char *dst, size_t cap, const char *src, int cols);
 int cv_textf(Canvas *c, int x, int y, Rgb fg, Rgb bg, uint8_t attr, const char *fmt, ...);
 int cv_text_wrap(Canvas *c, int x, int y, int width, int max_lines, const char *s, Rgb fg, Rgb bg);
 void cv_hline(Canvas *c, int x, int y, int w, uint32_t cp, Rgb fg, Rgb bg);
@@ -59,6 +61,38 @@ int cv_big_width(const char *s);
 
 void cv_sparkline(Canvas *c, Rect r, const float *v, size_t n, float lo, float hi,
                   const Rgb *stops, int nstops, Rgb bg);
+
+/* btop-style time-series graphs. Samples are oldest first; the newest sits at
+ * the right edge and `span` samples fill the full width, so graphs with the
+ * same span line up in time. Each column shows the bucket's maximum (or
+ * mean), so a one-second spike never vanishes when 900 samples share 60
+ * columns. Areas are filled solid from the baseline: no dithering. */
+typedef enum {
+    GRAPH_BRAILLE, /* 2 columns x 4 rows of resolution per cell */
+    GRAPH_BLOCK,   /* 1 column x 8 rows per cell, eighth blocks */
+    GRAPH_STYLE_COUNT,
+} GraphStyle;
+
+typedef enum {
+    RESAMPLE_MAX,
+    RESAMPLE_MEAN,
+} Resample;
+
+typedef struct {
+    GraphStyle style;
+    float lo, hi;            /* value range mapped onto the rect height */
+    bool down;               /* grow from the top edge instead of the bottom */
+    const Rgb *stops;        /* colour ramp, picked by the value each row stands for */
+    int nstops;
+    float color_lo, color_hi;
+    Rgb bg;
+} GraphOpts;
+
+/* Columns of resolution a graph of `w` cells has in `style`. */
+int graph_columns(GraphStyle style, int w);
+/* Fill out[0..cols) with one value per column; NAN where no finite sample. */
+void graph_resample(const float *v, size_t n, size_t span, int cols, Resample mode, float *out);
+void cv_graph(Canvas *c, Rect r, const float *v, size_t n, size_t span, const GraphOpts *o);
 
 BrailleGrid *bg_new(int w, int h);
 void bg_free(BrailleGrid *g);

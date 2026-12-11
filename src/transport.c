@@ -315,7 +315,7 @@ bool transport_call(Transport *t, const Buf *request, Buf *response, char *err, 
         headers = curl_slist_append(headers, "te: trailers");
     }
     headers = curl_slist_append(headers, "expect:");
-    headers = curl_slist_append(headers, "user-agent: sltop/0.3");
+    headers = curl_slist_append(headers, "user-agent: sltop");
 
     curl_easy_reset(t->curl);
     curl_easy_setopt(t->curl, CURLOPT_URL, url);

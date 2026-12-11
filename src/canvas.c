@@ -1,5 +1,6 @@
 #include "canvas.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -166,6 +167,25 @@ int cv_text_width(const char *s) {
     return n;
 }
 
+void cv_clip(char *dst, size_t cap, const char *src, int cols) {
+    if (!cap) {
+        return;
+    }
+    size_t i = 0;
+    int n = 0;
+    while (src[i] && n < cols) {
+        uint32_t cp;
+        size_t len = utf8_decode(src + i, &cp);
+        if (i + len >= cap) {
+            break;
+        }
+        i += len;
+        n++;
+    }
+    memcpy(dst, src, i);
+    dst[i] = '\0';
+}
+
 int cv_text(Canvas *c, int x, int y, const char *s, Rgb fg, Rgb bg, uint8_t attr) {
     int n = 0;
     while (*s) {
@@ -329,6 +349,132 @@ void cv_sparkline(Canvas *c, Rect r, const float *v, size_t n, float lo, float h
             }
         }
     }
+}
+
+int graph_columns(GraphStyle style, int w) {
+    return style == GRAPH_BRAILLE ? w * 2 : w;
+}
+
+void graph_resample(const float *v, size_t n, size_t span, int cols, Resample mode, float *out) {
+    if (cols <= 0) {
+        return;
+    }
+    if (span == 0) {
+        span = 1;
+    }
+    if (n > span) {
+        v += n - span;
+        n = span;
+    }
+    /* Sample k sits at time slot span - n + k; column j covers slots
+     * [j*span/cols, (j+1)*span/cols), widened to one slot when zoomed in. */
+    size_t first = span - n;
+    for (int j = 0; j < cols; j++) {
+        size_t a = (size_t)((double)j * (double)span / (double)cols);
+        size_t b = (size_t)((double)(j + 1) * (double)span / (double)cols);
+        if (b <= a) {
+            b = a + 1;
+        }
+        float acc = NAN;
+        double sum = 0;
+        int count = 0;
+        for (size_t t = a; t < b && t < span; t++) {
+            if (t < first) {
+                continue;
+            }
+            float x = v[t - first];
+            if (!isfinite(x)) {
+                continue;
+            }
+            if (mode == RESAMPLE_MAX) {
+                acc = isnan(acc) || x > acc ? x : acc;
+            } else {
+                sum += x;
+            }
+            count++;
+        }
+        if (mode == RESAMPLE_MEAN) {
+            acc = count ? (float)(sum / count) : NAN;
+        }
+        out[j] = acc;
+    }
+}
+
+/* Height in sub-cell units; any value above the baseline shows at least one. */
+static int graph_units(float v, const GraphOpts *o, int units) {
+    if (!isfinite(v) || v <= o->lo) {
+        return 0;
+    }
+    float span = o->hi - o->lo;
+    if (span <= 0) {
+        return units;
+    }
+    int u = (int)lroundf((v - o->lo) / span * (float)units);
+    if (u < 1) {
+        u = 1;
+    }
+    return u > units ? units : u;
+}
+
+/* Colour for cell row `level` (0 = nearest the baseline) of `rows`. */
+static Rgb graph_row_color(const GraphOpts *o, int level, int rows) {
+    float val = o->lo + (o->hi - o->lo) * ((float)level + 0.5f) / (float)rows;
+    float cspan = o->color_hi - o->color_lo;
+    float t = cspan > 0 ? (val - o->color_lo) / cspan : 1.0f;
+    return rgb_ramp(o->stops, o->nstops, t);
+}
+
+void cv_graph(Canvas *c, Rect r, const float *v, size_t n, size_t span, const GraphOpts *o) {
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+    int cols = graph_columns(o->style, r.w);
+    float *col = malloc(sizeof(float) * (size_t)cols);
+    if (!col) {
+        return;
+    }
+    graph_resample(v, n, span, cols, RESAMPLE_MAX, col);
+
+    for (int cy = 0; cy < r.h; cy++) {
+        /* `level` counts cell rows away from the baseline. */
+        int level = o->down ? cy : r.h - 1 - cy;
+        Rgb fg = graph_row_color(o, level, r.h);
+        for (int cx = 0; cx < r.w; cx++) {
+            int x = r.x + cx, y = r.y + cy;
+            if (o->style == GRAPH_BRAILLE) {
+                uint8_t bits = 0;
+                for (int sub = 0; sub < 2; sub++) {
+                    int filled = graph_units(col[cx * 2 + sub], o, r.h * 4) - level * 4;
+                    if (filled > 4) {
+                        filled = 4;
+                    }
+                    for (int d = 0; d < filled; d++) {
+                        int dot_row = o->down ? d : 3 - d;
+                        bits |= BRAILLE_BIT[sub][dot_row];
+                    }
+                }
+                if (bits) {
+                    cv_put(c, x, y, BRAILLE_BASE + bits, fg, o->bg, 0);
+                } else {
+                    cv_put(c, x, y, ' ', o->bg, o->bg, 0);
+                }
+            } else {
+                int filled = graph_units(col[cx], o, r.h * 8) - level * 8;
+                if (filled <= 0) {
+                    cv_put(c, x, y, ' ', o->bg, o->bg, 0);
+                } else if (filled >= 8) {
+                    cv_put(c, x, y, 0x2588u, fg, o->bg, 0);
+                } else if (!o->down) {
+                    cv_put(c, x, y, 0x2580u + (uint32_t)filled, fg, o->bg, 0);
+                } else {
+                    /* No "upper n/8" glyphs exist: draw the empty lower part
+                     * in the background colour over a filled cell. */
+                    cv_put(c, x, y, 0x2580u + (uint32_t)(8 - filled), o->bg, fg, 0);
+                }
+            }
+        }
+    }
+    free(col);
 }
 
 BrailleGrid *bg_new(int w, int h) {

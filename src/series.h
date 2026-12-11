@@ -4,8 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Fixed-size ring of recent samples, newest last. */
-#define SERIES_CAP 600
+/* Fixed-size ring of recent samples, newest last. 900 one-second samples is
+ * the same 15 minutes the dish keeps in its own history. */
+#define SERIES_CAP 900
 
 typedef struct {
     float v[SERIES_CAP];

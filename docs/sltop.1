@@ -1,0 +1,151 @@
+.TH SLTOP 1 "December 2026" "sltop 0.4.0" "User Commands"
+.SH NAME
+sltop \- btop-style terminal monitor for a Starlink dish and the internet behind it
+.SH SYNOPSIS
+.B sltop
+[\fIoptions\fR]
+.SH DESCRIPTION
+.B sltop
+talks to a Starlink user terminal on the local network and shows, on one
+screen, what the dish reports (PoP latency, packet loss, throughput, pointing,
+the obstruction map and alerts) next to what this computer measures itself:
+echo round trips to the LAN gateway, the dish and public hosts, and a timed
+HTTPS request.
+When the dish looks healthy but the internet does not answer, or the other way
+round, the difference shows where the problem is.
+.PP
+sltop is read-only. It never reboots, stows or reconfigures the dish.
+.SH OPTIONS
+.TP
+.BI \-\-target " HOST[:PORT]"
+Dish address. Without it, sltop tries 192.168.100.1 and other well-known
+addresses, then scans local 192.168.x.0/24 networks on TCP 9200.
+.TP
+.B \-\-transport grpc\fR|\fBgrpc-web
+Native gRPC on port 9200 (default) or gRPC-web on 9201, as the dish's web UI uses.
+.TP
+.BI \-\-timeout " MS"
+Per-request timeout for the dish API (default 3000).
+.TP
+.BI \-\-probe " HOST"
+Echo-probe HOST once a second. Repeat for up to four hosts. The default is
+1.1.1.1 and 8.8.8.8. The default gateway and the dish are always probed too.
+.TP
+.BI \-\-check-url " URL\fR|\fBoff"
+Fetch URL every 15 seconds and time DNS, TCP, TLS and the first byte
+(default https://cp.cloudflare.com/generate_204).
+.TP
+.B \-\-offline
+Talk to the dish only: no echo probes and no HTTPS check.
+.TP
+.B \-\-theme btop\fR|\fBstarlink\fR|\fBaurora\fR|\fBember
+Colour theme.
+.TP
+.B \-\-graph braille\fR|\fBblock
+Graph style: braille (2\(mu4 dots per cell) or block (eighth blocks).
+.TP
+.B \-\-256
+Use 256 colours even if the terminal claims truecolour.
+.TP
+.BI \-\-record " FILE"
+Append one CSV row per second: dish ping, drop rate, throughput, obstruction,
+gateway, dish and internet round trips, internet loss and HTTPS time.
+.TP
+.BI \-\-log " FILE"
+Append diagnostics and events to FILE.
+.TP
+.B \-\-dump
+Print decoded values as key=value lines once and exit.
+.TP
+.BI \-\-snapshot " WxH"
+Render one frame of the given size as plain text and exit.
+.TP
+.B \-\-json
+With \-\-snapshot, print every cell with its colours as JSON.
+.TP
+.BI \-\-wait " SECONDS"
+With \-\-dump or \-\-snapshot, keep collecting for this long first.
+.TP
+.B \-\-version\fR, \fB\-\-help
+.SH KEYS
+.TP
+.B q\fR, Ctrl-C
+Quit.
+.TP
+.B r
+Refresh every panel now.
+.TP
+.B g
+Switch between braille and block graphs.
+.TP
+.B t
+Cycle themes.
+.TP
+.B p
+Pause or resume polling and probing.
+.TP
+.B c
+Clear the latency graphs.
+.TP
+.B o
+Fetch the obstruction map now.
+.TP
+.B l
+Ask the dish for its location.
+.TP
+.B h\fR, \fB?
+Toggle help. Esc closes it.
+.SH PANELS
+.TP
+.B link
+The dish's PoP ping in large digits, the best internet round trip, 15-minute
+loss, signal, sky state, current rates and a one-line verdict.
+.TP
+.B path
+Each hop from this computer outwards: gateway, dish, the dish-reported PoP,
+the probe hosts and the HTTPS check, with current round trip, loss and a short
+trace. The tag on the border shows the probe method.
+.TP
+.B latency\fR, \fBinternet\fR, \fBthroughput
+Fifteen-minute graphs on one time axis and a shared millisecond scale. Each
+column shows the worst sample it covers, so short spikes stay visible. The
+row under each latency graph marks packet loss. Throughput comes from the
+dish's own history: download grows up, upload grows down.
+.TP
+.B dish
+Status, ready flags, uptime, Ethernet speed, plan, tilt and pointing,
+attitude, GPS, rate limits, update state and location.
+.TP
+.B sky
+The obstruction map, worst signal per pixel, with the obstructed fraction.
+.TP
+.B events
+Outages, alerts, reboots, obstruction, lost and regained contact, internet
+loss and HTTPS failures, newest first.
+.SH ENVIRONMENT
+.TP
+.B SLTOP_TARGET
+Same as \-\-target.
+.TP
+.B COLORTERM
+Truecolour is used when it contains "truecolor" or "24bit".
+.TP
+.B SLTOP_PROBE_METHOD
+Set to "tcp" to time TCP connects instead of sending ICMP.
+.SH NOTES
+Echo probes use an unprivileged ICMP socket, which Linux allows when the
+user's group is inside
+.IR net.ipv4.ping_group_range .
+Otherwise sltop uses a raw socket if it has CAP_NET_RAW, and if not, it times
+TCP connects, counting a refused connection as a reply.
+.PP
+Most consumer plans refuse location requests on the LAN. That is account
+policy, and sltop does not try to work around it.
+.PP
+The dish's local API has no TLS. Use sltop only on a network you trust.
+.SH SEE ALSO
+.BR btop (1),
+.BR ping (8),
+.BR mtr (8)
+.PP
+https://github.com/cpknight/sltop

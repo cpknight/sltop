@@ -11,7 +11,8 @@
 #include "ui.h"
 #include "util.h"
 
-#define VERSION "0.3.0"
+#define VERSION "0.4.0"
+#define DEFAULT_CHECK_URL "https://cp.cloudflare.com/generate_204"
 #define FRAME_SECONDS (1.0 / 30.0)
 
 typedef struct {
@@ -19,7 +20,14 @@ typedef struct {
     TransportKind transport;
     int timeout_ms;
     const char *log_path;
+    const char *record_path;
     const char *theme;
+    const char *check_url;
+    const char *probes[APP_MAX_PROBES];
+    int nprobes;
+    bool offline;
+    GraphStyle graph;
+    double wait_s;
     bool dump;
     bool force_256;
     bool snap_json;
@@ -33,16 +41,28 @@ static void usage(FILE *out) {
             "  --target HOST[:PORT]     dish address (default: discover on 192.168.x.x)\n"
             "  --transport grpc|grpc-web\n"
             "                           native gRPC on :9200 (default) or gRPC-web on :9201\n"
-            "  --theme btop|starlink|aurora|ember\n"
             "  --timeout MS             per-request timeout (default 3000)\n"
-            "  --log FILE               append diagnostics to FILE\n"
+            "\n"
+            "internet checks (measured from this computer):\n"
+            "  --probe HOST             echo-probe HOST each second; repeat for up to %d\n"
+            "                           (default: 1.1.1.1 and 8.8.8.8, plus your gateway and the dish)\n"
+            "  --check-url URL|off      HTTPS check every 15 s (default %s)\n"
+            "  --offline                talk to the dish only: no probes, no HTTPS check\n"
+            "\n"
+            "display and output:\n"
+            "  --theme btop|starlink|aurora|ember\n"
+            "  --graph braille|block    graph style (default braille)\n"
+            "  --256                    use 256-colour output instead of truecolour\n"
+            "  --record FILE            append one CSV row per second to FILE\n"
+            "  --log FILE               append diagnostics and events to FILE\n"
             "  --dump                   print decoded values once and exit\n"
             "  --snapshot WxH           render one frame as plain text and exit\n"
             "  --json                   with --snapshot, emit cell colours as JSON\n"
-            "  --256                    use 256-colour output instead of truecolour\n"
+            "  --wait SECONDS           with --snapshot/--dump, collect for this long first\n"
             "  --version, --help\n"
             "\n"
-            "keys: q quit · r refresh · l location · o obstruction · p pause · c clear ping · t theme · h help\n");
+            "keys: q quit · r refresh · g graph · t theme · p pause · c clear · o map · l location · h help\n",
+            APP_MAX_PROBES, DEFAULT_CHECK_URL);
 }
 
 static const char *value_of(int argc, char **argv, int *i, const char *name) {
@@ -103,6 +123,33 @@ static bool parse_args(int argc, char **argv, Options *o) {
                 fprintf(stderr, "bad timeout: %s\n", v);
                 return false;
             }
+        } else if (strcmp(argv[i], "--offline") == 0) {
+            o->offline = true;
+        } else if ((v = value_of(argc, argv, &i, "--probe"))) {
+            if (o->nprobes >= APP_MAX_PROBES) {
+                fprintf(stderr, "at most %d --probe hosts\n", APP_MAX_PROBES);
+                return false;
+            }
+            o->probes[o->nprobes++] = v;
+        } else if ((v = value_of(argc, argv, &i, "--check-url"))) {
+            o->check_url = strcmp(v, "off") == 0 || strcmp(v, "none") == 0 ? "" : v;
+        } else if ((v = value_of(argc, argv, &i, "--record"))) {
+            o->record_path = v;
+        } else if ((v = value_of(argc, argv, &i, "--graph"))) {
+            if (strcmp(v, "braille") == 0) {
+                o->graph = GRAPH_BRAILLE;
+            } else if (strcmp(v, "block") == 0) {
+                o->graph = GRAPH_BLOCK;
+            } else {
+                fprintf(stderr, "unknown graph style: %s (braille, block)\n", v);
+                return false;
+            }
+        } else if ((v = value_of(argc, argv, &i, "--wait"))) {
+            o->wait_s = atof(v);
+            if (o->wait_s < 0 || o->wait_s > 3600) {
+                fprintf(stderr, "bad wait: %s\n", v);
+                return false;
+            }
         } else if ((v = value_of(argc, argv, &i, "--log"))) {
             o->log_path = v;
         } else if ((v = value_of(argc, argv, &i, "--snapshot"))) {
@@ -132,9 +179,28 @@ static bool data_ready(App *a, bool need_all) {
     bool ok = a->have_status && a->have_history;
     if (need_all) {
         ok = ok && a->have_obstruction && a->have_location;
+        if (a->net_enabled) {
+            ok = ok && a->net_rounds >= 3;
+        }
+        if (a->http.enabled) {
+            ok = ok && a->http.have;
+        }
     }
     app_unlock(a);
     return ok;
+}
+
+/* Wait for a complete picture, and at least `extra` seconds. */
+static bool wait_ready(App *a, double extra) {
+    double start = mono_now();
+    double deadline = start + 15.0 + extra;
+    while (mono_now() < deadline) {
+        if (data_ready(a, true) && mono_now() - start >= extra) {
+            return true;
+        }
+        sleep_ms(50);
+    }
+    return data_ready(a, true);
 }
 
 static void print_dump(App *a) {
@@ -161,6 +227,9 @@ static void print_dump(App *a) {
     printf("patches_valid=%u\n", s->obstruction.patches_valid);
     printf("gps_sats=%u\n", s->gps.gps_sats);
     printf("connected_routers=%u\n", s->connected_routers);
+    char missing[64];
+    printf("ready_flags=%d\n", dish_ready_summary(&s->ready, missing, sizeof missing));
+    printf("ready_missing=%s\n", missing);
     int alerts = 0;
     for (int i = 0; i < ALERT_COUNT; i++) alerts += s->alerts[i];
     printf("alert_count=%d\n", alerts);
@@ -171,6 +240,29 @@ static void print_dump(App *a) {
     printf("obstruction_rows=%u\n", a->obstruction.rows);
     printf("obstruction_cols=%u\n", a->obstruction.cols);
     printf("obstruction_observed=%.6f\n", obstruction_observed_fraction(&a->obstruction));
+    printf("probe_method=%s\n", a->net_enabled ? probe_method_name(a->probe_method) : "off");
+    for (int i = 0; i < a->nhops; i++) {
+        const Hop *h = &a->hops[i];
+        char key[32];
+        snprintf(key, sizeof key, "%s", h->kind == HOP_GATEWAY ? "gateway" : (h->kind == HOP_DISH ? "dish" : h->label));
+        for (char *p = key; *p; p++) {
+            if (*p == '.' || *p == '-' || *p == ':') *p = '_';
+        }
+        printf("probe_%s_host=%s\n", key, h->host);
+        printf("probe_%s_ms=%.3f\n", key, h->last_ms);
+        printf("probe_%s_loss=%.4f\n", key, h->sent ? (double)h->lost / h->sent : 0.0);
+    }
+    if (a->http.have) {
+        printf("https_ok=%d\n", a->http.last.ok ? 1 : 0);
+        printf("https_code=%ld\n", a->http.last.http_code);
+        printf("https_total_ms=%.1f\n", a->http.last.total_ms);
+        printf("https_dns_ms=%.1f\n", a->http.last.dns_ms);
+        printf("https_connect_ms=%.1f\n", a->http.last.connect_ms);
+        printf("https_tls_ms=%.1f\n", a->http.last.tls_ms);
+        if (!a->http.last.ok) {
+            printf("https_error=%s\n", a->http.last.err);
+        }
+    }
     printf("location_available=%d\n", a->location.available ? 1 : 0);
     if (a->location.available) {
         printf("location_lat=%.6f\n", a->location.latitude);
@@ -182,17 +274,13 @@ static void print_dump(App *a) {
     app_unlock(a);
 }
 
-static int run_dump(const AppOptions *ao) {
+static int run_dump(const AppOptions *ao, double wait_s) {
     App a;
     if (!app_start(&a, ao)) {
         fprintf(stderr, "could not start poller\n");
         return 1;
     }
-    double deadline = mono_now() + 15.0;
-    while (!data_ready(&a, true) && mono_now() < deadline) {
-        sleep_ms(50);
-    }
-    if (!data_ready(&a, true)) {
+    if (!wait_ready(&a, wait_s)) {
         app_lock(&a);
         fprintf(stderr, "no complete reply from %s: %s\n", a.target, a.error[0] ? a.error : "timed out");
         app_unlock(&a);
@@ -204,24 +292,26 @@ static int run_dump(const AppOptions *ao) {
     return 0;
 }
 
-static int run_snapshot(const AppOptions *ao, int w, int h, bool json) {
+static int run_snapshot(const AppOptions *ao, const Options *o) {
+    int w = o->snap_w, h = o->snap_h;
     App a;
     if (!app_start(&a, ao)) {
         fprintf(stderr, "could not start poller\n");
         return 1;
     }
-    double deadline = mono_now() + 15.0;
-    while (!data_ready(&a, true) && mono_now() < deadline) {
-        sleep_ms(50);
-    }
+    wait_ready(&a, o->wait_s);
     Canvas cv;
     if (!cv_init(&cv, w, h)) {
         app_stop(&a);
         return 1;
     }
     UiState ui = {0};
+    ui.graph = o->graph;
+    if (o->theme) {
+        ui.theme = theme_index(o->theme);
+    }
     ui_draw(&cv, &a, &ui, mono_now());
-    if (json) {
+    if (o->snap_json) {
         cv_dump_json(&cv, stdout);
     } else {
         cv_dump_text(&cv, stdout);
@@ -244,6 +334,7 @@ static int run_tui(const AppOptions *ao, const Options *o) {
     }
 
     UiState ui = {0};
+    ui.graph = o->graph;
     if (o->theme) {
         int idx = theme_index(o->theme);
         if (idx >= 0) {
@@ -314,7 +405,20 @@ int main(int argc, char **argv) {
         .transport = o.transport,
         .timeout_ms = o.timeout_ms,
         .log_path = o.log_path,
+        .record_path = o.record_path,
+        .offline = o.offline,
+        .check_url = o.check_url ? o.check_url : DEFAULT_CHECK_URL,
     };
+    if (o.nprobes) {
+        for (int i = 0; i < o.nprobes; i++) {
+            ao.probes[i] = o.probes[i];
+        }
+        ao.nprobes = o.nprobes;
+    } else {
+        ao.probes[0] = "1.1.1.1";
+        ao.probes[1] = "8.8.8.8";
+        ao.nprobes = 2;
+    }
 
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
         fprintf(stderr, "libcurl init failed\n");
@@ -323,9 +427,9 @@ int main(int argc, char **argv) {
 
     int rc;
     if (o.dump) {
-        rc = run_dump(&ao);
+        rc = run_dump(&ao, o.wait_s);
     } else if (o.snap_w) {
-        rc = run_snapshot(&ao, o.snap_w, o.snap_h, o.snap_json);
+        rc = run_snapshot(&ao, &o);
     } else {
         rc = run_tui(&ao, &o);
     }

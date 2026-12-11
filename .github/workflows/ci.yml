@@ -20,9 +20,25 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build -j
-      - name: Test
+      - name: Unit tests
         run: ctest --test-dir build --output-on-failure
       - name: CLI
         run: |
           ./build/sltop --version
           ./build/sltop --help
+      - name: End to end against the mock dish
+        run: |
+          python3 tests/mock_dish.py --port 19201 &
+          sleep 1
+          ./build/sltop --transport grpc-web --target 127.0.0.1:19201 --dump --offline
+          ./build/sltop --transport grpc-web --target 127.0.0.1:19201 --snapshot 120x40 --wait 3
+          python3 tests/pty_test.py ./build/sltop --transport grpc-web --target 127.0.0.1:19201
+      - name: Lint the installer
+        run: shellcheck install.sh tests/smoke_test.sh
+      - name: Installer round trip
+        run: |
+          ./install.sh --prefix "$RUNNER_TEMP/sltop" --no-deps
+          "$RUNNER_TEMP/sltop/bin/sltop" --version
+          test -f "$RUNNER_TEMP/sltop/share/man/man1/sltop.1"
+          ./install.sh --uninstall --prefix "$RUNNER_TEMP/sltop"
+          test ! -e "$RUNNER_TEMP/sltop/bin/sltop"

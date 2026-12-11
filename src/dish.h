@@ -160,6 +160,8 @@ void dish_format_location_reason(const Location *loc, char *out, size_t n);
 void obstruction_map_free(ObstructionMap *m);
 
 bool dish_online(const DishStatus *s);
+/* Comma-separated names of the ready flags that are off; returns how many are on. */
+int dish_ready_summary(const ReadyStates *r, char *missing, size_t n);
 float obstruction_observed_fraction(const ObstructionMap *m);
 
 const char *dish_disablement_name(int v);

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=sltop
+GenericName=Starlink Monitor
+Comment=Terminal dashboard for a Starlink dish and your internet connection
+Exec=sltop
+Terminal=true
+Icon=network-wireless
+Categories=Network;Monitor;System;ConsoleOnly;
+Keywords=starlink;satellite;dish;ping;latency;network;internet;

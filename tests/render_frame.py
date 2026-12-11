@@ -48,6 +48,9 @@ def draw_block(d, x0, y0, cp, fg, bg):
         d.rectangle([x0, top, x0 + w - 1, y0 + h - 1], fill=fg)
     elif cp == 0x2588:
         d.rectangle([x0, y0, x0 + w - 1, y0 + h - 1], fill=fg)
+    elif 0x2589 <= cp <= 0x258F:  # left n/8
+        n = 8 - (cp - 0x2588)
+        d.rectangle([x0, y0, x0 + round(w * n / 8) - 1, y0 + h - 1], fill=fg)
     elif cp in (0x2591, 0x2592, 0x2593):
         t = {0x2591: 0.25, 0x2592: 0.5, 0x2593: 0.75}[cp]
         d.rectangle([x0, y0, x0 + w - 1, y0 + h - 1], fill=mix(bg, fg, t))
@@ -74,7 +77,7 @@ def main() -> int:
                 continue
             if 0x2800 <= cp <= 0x28FF:
                 draw_braille(d, x0, y0, cp - 0x2800, fg)
-            elif 0x2580 <= cp <= 0x2593:
+            elif 0x2580 <= cp <= 0x258F or cp in (0x2591, 0x2592, 0x2593):
                 draw_block(d, x0, y0, cp, fg, bg)
             else:
                 d.text((x0 + 1, y0 + 1), chr(cp), font=font, fill=fg)
