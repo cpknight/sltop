@@ -72,7 +72,7 @@ done
 
 [ "$(uname -s)" = Linux ] || die "sltop runs on Linux only"
 
-cleanup() { [ -n "$WORK" ] && rm -rf "$WORK"; }
+cleanup() { if [ -n "$WORK" ]; then rm -rf "$WORK"; fi; }
 trap cleanup EXIT
 
 # Reading answers from /dev/tty keeps prompts working under `curl | bash`.
